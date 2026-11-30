@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/solarweb-firmware-status.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/solarweb-firmware-status.user.js
-// @version      1.0
+// @version      1.1
 // @description  Zeigt in der Fronius-Solar.web-Anlagenübersicht je Anlage verfügbare, laufende und fehlgeschlagene Firmware-Updates sowie Offline-Geräte; Updates lassen sich per Klick starten.
 // @match        https://www.solarweb.com/PvSystems/Widgets*
 // @run-at       document-idle
@@ -208,6 +208,20 @@
     if (!document.querySelector('table tbody tr[id]')) return;
     addBar();
     try { $('table').first().on('draw.dt', renderAll); } catch {}
+    // Solar.web aktualisiert die Tabelle periodisch und schreibt dabei die Zellen neu (ohne draw-Event).
+    // Fehlende Statuszeilen daher bei jeder Änderung im tbody wieder einsetzen.
+    const tbody = document.querySelector('table tbody');
+    if (tbody) {
+      let pending = false;
+      new MutationObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          allRows().forEach(r => { if (r.id in results && !r.querySelector('.pvd-fw')) render(r, results[r.id]); });
+        });
+      }).observe(tbody, { childList: true, subtree: true });
+    }
     scan(false);
   }
 
