@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/solarweb-firmware-status.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/solarweb-firmware-status.user.js
-// @version      1.1
+// @version      1.2
 // @description  Zeigt in der Fronius-Solar.web-Anlagenübersicht je Anlage verfügbare, laufende und fehlgeschlagene Firmware-Updates sowie Offline-Geräte; Updates lassen sich per Klick starten.
 // @match        https://www.solarweb.com/PvSystems/Widgets*
 // @run-at       document-idle
@@ -16,7 +16,8 @@
 
   const CACHE_KEY = 'pvd_fw_cache_v1';
   const CACHE_TTL_MS = 15 * 60 * 1000;   // Ergebnisse 15 min wiederverwenden (Seite lädt sich selbst neu)
-  const DELAY_MS = 500;                  // Pause zwischen Anlagen – Solar.web nicht fluten
+  const CONCURRENCY = 3;                 // gleichzeitige Abfragen – Solar.web nicht fluten
+  const DELAY_MS = 200;                  // Pause je Abfrage-Strang
   const FAMILY = { Gen24Main: 'GEN24', Battery: 'Batterie', Datamanager: 'Datamanager', InverterLn: 'WR (Snap)' };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -46,13 +47,32 @@
     return { infoUrl: pick('getUpdateInfosUrl'), startUrl: pick('startUpdateUrl'), token: tokenInput ? tokenInput.value : null };
   }
 
-  async function checkSystem(pvSystemId) {
-    const p = await loadComponentsPage(pvSystemId);
-    if (!p.infoUrl) return { error: 'keine Update-Info (nur Gastrechte?)' };
-    const j = await (await fetch(p.infoUrl, {
+  // Adresse der Update-Abfrage einmal aus einer Komponentenseite lernen, danach nur noch die ID einsetzen.
+  let infoTemplate = null;   // z. B. "/Firmware/…?pvSystemId={ID}"
+
+  async function fetchInfo(url) {
+    const r = await fetch(url, {
       credentials: 'include',
       headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
-    })).json();
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j || !j.data || !Array.isArray(j.data.UpdateInfos)) throw new Error('unerwartete Antwort');
+    return j;
+  }
+
+  async function checkSystem(pvSystemId) {
+    let j = null;
+    if (infoTemplate) {
+      try { j = await fetchInfo(infoTemplate.replace('{ID}', encodeURIComponent(pvSystemId))); }
+      catch { j = null; }                 // Fallback: Komponentenseite laden
+    }
+    if (!j) {
+      const p = await loadComponentsPage(pvSystemId);
+      if (!p.infoUrl) return { error: 'keine Update-Info (nur Gastrechte?)' };
+      if (!infoTemplate && p.infoUrl.includes(pvSystemId)) infoTemplate = p.infoUrl.split(pvSystemId).join('{ID}');
+      j = await fetchInfo(p.infoUrl);
+    }
     const items = (j.data && j.data.UpdateInfos || []).map(u => {
       const a = u.AvailableUpdate || {};
       return {
@@ -166,18 +186,34 @@
   async function scan(force) {
     if (scanning) return;
     const cached = !force && loadCache();
-    if (cached) { results = cached.results; renderAll(); return; }
-    scanning = true; results = {};
+    // Zwischenstand übernehmen: fertige Anlagen nicht erneut abfragen
+    results = cached ? cached.results : {};
+    if (cached && cached.infoTemplate) infoTemplate = cached.infoTemplate;
+    const startedAt = cached ? cached.at : Date.now();
     const rows = allRows();
-    rows.forEach(r => render(r, null));
-    for (const row of rows) {
+    renderAll();
+    const todo = rows.filter(r => !(r.id in results));
+    if (!todo.length) return;
+
+    scanning = true;
+    const persist = () => saveCache({ at: startedAt, results, infoTemplate });
+    const checkRow = async row => {
       try { results[row.id] = await checkSystem(row.id); }
       catch (e) { results[row.id] = { error: 'Fehler: ' + e.message }; }
-      render(row, results[row.id]); updateSummary();
-      await sleep(DELAY_MS);
-    }
+      render(row, results[row.id]); updateSummary(); persist();
+    };
+    // erste Anlage allein, damit die Abfrage-Adresse gelernt wird; danach CONCURRENCY parallel
+    await checkRow(todo[0]);
+    let next = 1;
+    const worker = async () => {
+      while (next < todo.length) {
+        const row = todo[next++];
+        await checkRow(row);
+        await sleep(DELAY_MS);
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
     scanning = false;
-    saveCache({ at: Date.now(), results });
     updateSummary();
   }
 
