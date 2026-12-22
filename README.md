@@ -68,8 +68,8 @@ oder bei Einzelunternehmen, deren Konto auf den Inhaber läuft. Das Script greif
   - `contact` – wählt einen anderen sevDesk-Kontakt aus; sevDesk übernimmt Name, IBAN und BIC von dort.
   - `replace` – ersetzt einen Teil des Namens, IBAN/BIC bleiben.
   - `name` – setzt einen festen Namen, IBAN/BIC bleiben.
-- **Termin-Überweisung**: Hat der Beleg ein Fälligkeitsdatum, wird „Termin-Überweisung“ gewählt und der letzte
-  Bankarbeitstag bis zur Fälligkeit eingetragen (Wochenenden und TARGET2-Feiertage werden übersprungen). Liegt die
+- **Termin-Überweisung**: Hat der Beleg ein Fälligkeitsdatum, wird „Termin-Überweisung“ gewählt und genau dieses
+  Datum eingetragen (auch an Wochenenden oder Feiertagen). Liegt die
   Fälligkeit nicht mehr in der Zukunft, bleibt es bei der Sofort-Überweisung. Funktioniert, wenn der Dialog aus der
   Belegansicht (`/ex/detail/id/…`) geöffnet wird.
 

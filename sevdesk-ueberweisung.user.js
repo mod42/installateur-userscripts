@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
-// @version      1.0
+// @version      1.1
 // @description  sevDesk-Dialog „Überweisung tätigen“: Empfänger nach eigenen Regeln ersetzen (anderer Kontakt oder Namensänderung) und das Fälligkeitsdatum des Belegs als Termin-Überweisung setzen.
 // @match        https://my.sevdesk.de/*
 // @run-at       document-idle
@@ -195,32 +195,6 @@
   }
 
   const fmt = (iso) => iso.split('-').reverse().join('.');
-  const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
-  // TARGET2-Feiertage (an denen SEPA nicht ausgeführt wird): 1.1., Karfreitag, Ostermontag, 1.5., 25.12., 26.12.
-  function easterSunday(y) {
-    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
-    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
-    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-    const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
-    return new Date(y, month - 1, day);
-  }
-  function isBankDay(iso) {
-    const [y, mo, da] = iso.split('-').map(Number);
-    const d = new Date(y, mo - 1, da);
-    if (d.getDay() === 0 || d.getDay() === 6) return false;
-    const e = easterSunday(y);
-    const shift = (n) => isoOf(new Date(e.getFullYear(), e.getMonth(), e.getDate() + n));
-    const holidays = [`${y}-01-01`, `${y}-05-01`, `${y}-12-25`, `${y}-12-26`, shift(-2), shift(1)];
-    return !holidays.includes(iso);
-  }
-  function lastBankDayOnOrBefore(iso) {
-    const [y, mo, da] = iso.split('-').map(Number);
-    const d = new Date(y, mo - 1, da);
-    while (!isBankDay(isoOf(d))) d.setDate(d.getDate() - 1);
-    return isoOf(d);
-  }
-
   async function scheduleByDueDate(dialog) {
     const id = voucherIdFromUrl();
     if (!id) return; // Dialog nicht aus einer Belegansicht geöffnet
@@ -240,8 +214,8 @@
     const grid = await waitFor(() => document.querySelector('table[role="grid"]'), 3000);
     if (!grid) { toast(dialog, 'Kalender ließ sich nicht öffnen.', false); return; }
 
-    // Zieltag: spätester Bankarbeitstag <= Fälligkeit (Wochenende/TARGET2-Feiertage überspringen)
-    const target = lastBankDayOnOrBefore(due);
+    // Zieltag = exakte Fälligkeit (auch an Wochenenden/Feiertagen)
+    const target = due;
     // Monat mit dem Zieltag ansteuern
     for (let i = 0; i < 24 && !document.querySelector(`td[data-day="${target}"]`); i++) {
       const next = document.querySelector('[data-testid="navButton-next"]');
@@ -253,7 +227,7 @@
     const isFree = (td) => !td.classList.contains('rdp-disabled') && !td.hasAttribute('data-disabled')
       && !td.classList.contains('rdp-outside') && td.querySelector('button:not([disabled])');
     const pickable = [...document.querySelectorAll('td[data-day]')]
-      .filter((td) => td.dataset.day <= target && isBankDay(td.dataset.day) && isFree(td))
+      .filter((td) => td.dataset.day <= target && isFree(td))
       .sort((a, b) => a.dataset.day.localeCompare(b.dataset.day))
       .map((td) => td.querySelector('button'));
     const btn = pickable.pop();
@@ -270,7 +244,7 @@
     const chosen = btn.closest('td').dataset.day;
     toast(dialog, chosen === due
       ? `Termin-Überweisung auf Fälligkeit ${fmt(due)} gesetzt.`
-      : `Fälligkeit ${fmt(due)} ist kein Bankarbeitstag bzw. nicht wählbar – Termin auf ${fmt(chosen)} vorgezogen.`);
+      : `Fälligkeit ${fmt(due)} nicht wählbar – Termin auf ${fmt(chosen)} vorgezogen.`);
   }
 
   function scan() {
