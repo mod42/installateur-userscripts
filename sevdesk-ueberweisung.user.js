@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
-// @version      1.1
+// @version      1.2
 // @description  sevDesk-Dialog „Überweisung tätigen“: Empfänger nach eigenen Regeln ersetzen (anderer Kontakt oder Namensänderung) und das Fälligkeitsdatum des Belegs als Termin-Überweisung setzen.
 // @match        https://my.sevdesk.de/*
 // @run-at       document-idle
@@ -205,6 +205,15 @@
     }
     if (!due) return; // Beleg ohne Fälligkeit -> nichts tun
 
+    // Termin-Überweisung ist frühestens morgen möglich; ältere Fälligkeit -> nichts anfassen
+    const t = new Date();
+    t.setDate(t.getDate() + 1);
+    const tomorrow = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    if (due < tomorrow) {
+      toast(dialog, `Fälligkeit ${fmt(due)} ist erreicht oder vorbei – Sofort-Überweisung belassen.`, false);
+      return;
+    }
+
     const radio = dialog.querySelector('input[type="radio"][value="scheduled"]');
     if (!radio) return;
     radio.click();
@@ -214,37 +223,32 @@
     const grid = await waitFor(() => document.querySelector('table[role="grid"]'), 3000);
     if (!grid) { toast(dialog, 'Kalender ließ sich nicht öffnen.', false); return; }
 
-    // Zieltag = exakte Fälligkeit (auch an Wochenenden/Feiertagen)
-    const target = due;
-    // Monat mit dem Zieltag ansteuern
-    for (let i = 0; i < 24 && !document.querySelector(`td[data-day="${target}"]`); i++) {
+    // Monat der Fälligkeit ansteuern (nur vorwärts, höchstens 24 Monate)
+    const targetMonth = due.slice(0, 7);
+    const shownMonth = () => {
+      // Tag aus der Monatsmitte, damit angezeigte Nachbarmonatstage nicht stören
+      const days = document.querySelectorAll('table[role="grid"] td[data-day]');
+      const td = days[Math.floor(days.length / 2)];
+      return td ? td.dataset.day.slice(0, 7) : null;
+    };
+    for (let i = 0; i < 24 && shownMonth() && shownMonth() < targetMonth; i++) {
       const next = document.querySelector('[data-testid="navButton-next"]');
       if (!next || next.disabled) break;
-      const before = grid.ownerDocument.querySelector('table[role="grid"]')?.getAttribute('aria-label');
+      const before = shownMonth();
       next.click();
-      await waitFor(() => document.querySelector('table[role="grid"]')?.getAttribute('aria-label') !== before, 2000, 50);
+      if (!(await waitFor(() => shownMonth() !== before, 2000, 50))) break;
     }
-    const isFree = (td) => !td.classList.contains('rdp-disabled') && !td.hasAttribute('data-disabled')
-      && !td.classList.contains('rdp-outside') && td.querySelector('button:not([disabled])');
-    const pickable = [...document.querySelectorAll('td[data-day]')]
-      .filter((td) => td.dataset.day <= target && isFree(td))
-      .sort((a, b) => a.dataset.day.localeCompare(b.dataset.day))
-      .map((td) => td.querySelector('button'));
-    const btn = pickable.pop();
+    const td = document.querySelector(`td[data-day="${due}"]`);
+    const btn = td && !td.classList.contains('rdp-disabled') && td.querySelector('button:not([disabled])');
     if (!btn) {
-      // Fälligkeit liegt vor dem frühesten Termin -> Sofort-Überweisung lassen
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       const instant = dialog.querySelector('input[type="radio"][value="instant"]');
       if (instant) instant.click();
-      toast(dialog, `Fälligkeit ${fmt(due)} ist kein wählbarer Termin mehr – Sofort-Überweisung belassen.`, false);
+      toast(dialog, `Fälligkeit ${fmt(due)} ist im Kalender nicht wählbar – Sofort-Überweisung belassen.`, false);
       return;
     }
     btn.click();
     await sleep(200);
-    const chosen = btn.closest('td').dataset.day;
-    toast(dialog, chosen === due
-      ? `Termin-Überweisung auf Fälligkeit ${fmt(due)} gesetzt.`
-      : `Fälligkeit ${fmt(due)} nicht wählbar – Termin auf ${fmt(chosen)} vorgezogen.`);
+    toast(dialog, `Termin-Überweisung auf Fälligkeit ${fmt(due)} gesetzt.`);
   }
 
   function scan() {
