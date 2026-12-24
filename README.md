@@ -10,7 +10,7 @@ nutzen. Jedes Script ist einzeln installierbar, versioniert und aktualisiert sic
 | Wagner Solar – Bitwarden-Fix | shop.wagner-solar.com | Setzt `autocomplete`-Attribute am per React nachgeladenen Login-Formular (Passwortfeld hat `autocomplete="off"`) | [installieren](https://raw.githubusercontent.com/mod42/installateur-userscripts/main/wagner-solar-bitwarden.user.js) |
 | Reonic – Suchfeld leeren (×) | portal.reonic.de | Fügt Suchfeldern ein × zum Löschen des Suchbegriffs hinzu; Esc leert das Feld ebenfalls | [installieren](https://raw.githubusercontent.com/mod42/installateur-userscripts/main/reonic-search-clear.user.js) |
 | Solar.web – Firmware-Status | solarweb.com | Zeigt in der Anlagenübersicht je Anlage verfügbare/laufende/fehlgeschlagene Firmware-Updates und Offline-Geräte; Update-Start per Klick (mit Rückfrage) | [installieren](https://raw.githubusercontent.com/mod42/installateur-userscripts/main/solarweb-firmware-status.user.js) |
-| sevDesk – abweichender Zahlungsempfänger & Termin-Überweisung | my.sevdesk.de | Ersetzt im Dialog „Überweisung tätigen“ den Empfänger nach eigenen Regeln (anderer Kontakt oder Namensänderung) und setzt die Fälligkeit des Belegs als Termin-Überweisung | [installieren](https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js) |
+| sevDesk – abweichender Zahlungsempfänger & Termin-Überweisung | my.sevdesk.de | Ersetzt im Dialog „Überweisung tätigen“ den Empfänger nach eigenen Regeln oder per Knopf (anderer Kontakt oder Namensänderung, optional mit Zusatz im Verwendungszweck) und setzt die Fälligkeit des Belegs als Termin-Überweisung | [installieren](https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js) |
 
 ## Installation
 
@@ -68,6 +68,9 @@ oder bei Einzelunternehmen, deren Konto auf den Inhaber läuft. Das Script greif
   - `contact` – wählt einen anderen sevDesk-Kontakt aus; sevDesk übernimmt Name, IBAN und BIC von dort.
   - `replace` – ersetzt einen Teil des Namens, IBAN/BIC bleiben.
   - `name` – setzt einen festen Namen, IBAN/BIC bleiben.
+- **Knöpfe** unter dem Feld „An“ (eigene Konfiguration, greifen nur per Klick): setzen einen Kontakt oder Namen als
+  Empfänger und stellen auf Wunsch dem Verwendungszweck einen Text voran, z. B. für die Erstattung von Auslagen an
+  eine Privatperson („Erstattung Auslage RG-12345“).
 - **Termin-Überweisung**: Hat der Beleg ein Fälligkeitsdatum, wird „Termin-Überweisung“ gewählt und genau dieses
   Datum eingetragen (auch an Wochenenden oder Feiertagen). Liegt die
   Fälligkeit nicht mehr in der Zukunft, bleibt es bei der Sofort-Überweisung. Funktioniert, wenn der Dialog aus der
@@ -75,14 +78,19 @@ oder bei Einzelunternehmen, deren Konto auf den Inhaber läuft. Das Script greif
 
 Jede Änderung wird im Dialog als Hinweis angezeigt; abgeschickt wird nichts automatisch.
 
-Die Regeln stehen nicht im Script, sondern im `localStorage` von my.sevdesk.de und werden über den Link
-**„⚙ Empfänger-Regeln“** im Dialog als JSON bearbeitet, z. B.:
+Regeln und Knöpfe stehen nicht im Script, sondern im `localStorage` von my.sevdesk.de und werden über den Link
+**„⚙ Einstellungen“** im Dialog als JSON bearbeitet, z. B.:
 
 ```json
-[
-  { "label": "Lieferant -> Factoring", "match": "^Lieferant GmbH$", "action": "contact", "search": "Factoring", "contactId": "123456" },
-  { "label": "Firma -> Inhaber", "match": "^Montagedienst Muster$", "action": "replace", "from": "^Montagedienst", "to": "Max" }
-]
+{
+  "rules": [
+    { "label": "Lieferant -> Factoring", "match": "^Lieferant GmbH$", "action": "contact", "search": "Factoring", "contactId": "123456" },
+    { "label": "Firma -> Inhaber", "match": "^Montagedienst Muster$", "action": "replace", "from": "^Montagedienst", "to": "Max" }
+  ],
+  "buttons": [
+    { "label": "An Max Muster (Erstattung)", "action": "contact", "search": "Max Muster", "contactId": "123456", "purposePrefix": "Erstattung Auslage" }
+  ]
+}
 ```
 
 Die Kontakt-ID lässt sich z. B. über die sevDesk-API ermitteln (`GET /api/v1/Contact?name=…`).

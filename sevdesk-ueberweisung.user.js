@@ -4,8 +4,8 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
-// @version      1.2
-// @description  sevDesk-Dialog „Überweisung tätigen“: Empfänger nach eigenen Regeln ersetzen (anderer Kontakt oder Namensänderung) und das Fälligkeitsdatum des Belegs als Termin-Überweisung setzen.
+// @version      1.3
+// @description  sevDesk-Dialog „Überweisung tätigen“: Empfänger nach eigenen Regeln oder per Knopf ersetzen (anderer Kontakt oder Namensänderung, optional mit Zusatz im Verwendungszweck) und das Fälligkeitsdatum des Belegs als Termin-Überweisung setzen.
 // @match        https://my.sevdesk.de/*
 // @run-at       document-idle
 // @grant        none
@@ -15,12 +15,13 @@
   'use strict';
 
   /*
-   * REGELN
-   * Die Regeln liegen nicht im Script, sondern im localStorage von my.sevdesk.de (Schlüssel
-   * "tm-sevdesk-ueberweisung-rules"). Bearbeiten über den Link „⚙ Empfänger-Regeln“ im Dialog.
-   * Format (JSON-Liste), match ist ein regulärer Ausdruck (ohne Groß-/Kleinschreibung) auf den
-   * vorbelegten Empfängernamen (= Lieferant des Belegs); die erste passende Regel gewinnt:
+   * EINSTELLUNGEN
+   * Regeln und Knöpfe liegen nicht im Script, sondern im localStorage von my.sevdesk.de
+   * (Schlüssel "tm-sevdesk-ueberweisung-rules" und "tm-sevdesk-ueberweisung-buttons").
+   * Bearbeiten über den Link „⚙ Einstellungen“ im Dialog, als JSON-Objekt { "rules": [...], "buttons": [...] }.
    *
+   * rules – greifen automatisch beim Öffnen. match ist ein regulärer Ausdruck (ohne Groß-/Kleinschreibung)
+   * auf den vorbelegten Empfängernamen (= Lieferant des Belegs); die erste passende Regel gewinnt:
    * { "label": "...", "match": "^Lieferant GmbH", "action": "contact", "search": "Factoring", "contactId": "123" }
    *     -> anderen sevDesk-Kontakt wählen; sevDesk übernimmt Name, IBAN und BIC aus diesem Kontakt.
    *        search = Suchbegriff fürs Feld „An“, contactId = ID des Zielkontakts.
@@ -28,17 +29,32 @@
    *     -> Teil des Namens ersetzen (from = regulärer Ausdruck), IBAN/BIC bleiben.
    * { "label": "...", "match": "^Firma X$", "action": "name", "to": "Erika Muster" }
    *     -> Namen fest setzen, IBAN/BIC bleiben.
+   *
+   * buttons – erscheinen als Knöpfe unter dem Feld „An“ und greifen erst per Klick. Gleiche Aktionen
+   * "contact" und "name" wie bei den Regeln, zusätzlich optional:
+   *   "purposePrefix": Text, der dem Verwendungszweck vorangestellt wird.
+   * { "label": "An Max Muster (Erstattung)", "action": "contact", "search": "Max Muster", "contactId": "123",
+   *   "purposePrefix": "Erstattung Auslage" }
    */
   const STORAGE_KEY = 'tm-sevdesk-ueberweisung-rules';
-  const EXAMPLE = [
-    { label: 'Beispiel: Lieferant -> Factoring-Kontakt', match: '^Lieferant GmbH$', action: 'contact', search: 'Factoring', contactId: '123456' },
-    { label: 'Beispiel: Firma -> Inhaber', match: '^Montagedienst Muster$', action: 'replace', from: '^Montagedienst', to: 'Max' },
-  ];
+  const BUTTONS_KEY = 'tm-sevdesk-ueberweisung-buttons';
+  const EXAMPLE = {
+    rules: [
+      { label: 'Beispiel: Lieferant -> Factoring-Kontakt', match: '^Lieferant GmbH$', action: 'contact', search: 'Factoring', contactId: '123456' },
+      { label: 'Beispiel: Firma -> Inhaber', match: '^Montagedienst Muster$', action: 'replace', from: '^Montagedienst', to: 'Max' },
+    ],
+    buttons: [
+      { label: 'An Max Muster (Erstattung)', action: 'contact', search: 'Max Muster', contactId: '123456', purposePrefix: 'Erstattung Auslage' },
+    ],
+  };
+
+  const readJson = (key) => {
+    try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { return []; }
+  };
 
   function loadRules() {
     try {
-      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-      return raw.map((r) => ({
+      return readJson(STORAGE_KEY).map((r) => ({
         ...r,
         match: new RegExp(r.match, 'i'),
         from: r.from !== undefined ? new RegExp(r.from) : undefined,
@@ -49,32 +65,74 @@
     }
   }
 
-  function editRules() {
-    const current = localStorage.getItem(STORAGE_KEY) || JSON.stringify(EXAMPLE, null, 1);
-    const input = prompt('Empfänger-Regeln als JSON (Format siehe README des Scripts):', current);
+  function editSettings() {
+    const hasAny = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(BUTTONS_KEY);
+    const current = hasAny ? { rules: readJson(STORAGE_KEY), buttons: readJson(BUTTONS_KEY) } : EXAMPLE;
+    const input = prompt('Einstellungen als JSON {"rules": [...], "buttons": [...]} (Format siehe README):', JSON.stringify(current));
     if (input === null) return;
     try {
       const parsed = JSON.parse(input);
-      if (!Array.isArray(parsed)) throw new Error('Liste erwartet');
-      parsed.forEach((r) => { new RegExp(r.match); if (r.from !== undefined) new RegExp(r.from); });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-      alert(`${parsed.length} Regel(n) gespeichert. Gilt ab dem nächsten Öffnen des Dialogs.`);
+      const rules = Array.isArray(parsed) ? parsed : parsed.rules || [];
+      const buttons = Array.isArray(parsed) ? readJson(BUTTONS_KEY) : parsed.buttons || [];
+      if (!Array.isArray(rules) || !Array.isArray(buttons)) throw new Error('rules und buttons müssen Listen sein');
+      rules.forEach((r) => { new RegExp(r.match); if (r.from !== undefined) new RegExp(r.from); });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(rules));
+      localStorage.setItem(BUTTONS_KEY, JSON.stringify(buttons));
+      alert(`${rules.length} Regel(n) und ${buttons.length} Knopf/Knöpfe gespeichert. Gilt ab dem nächsten Öffnen des Dialogs.`);
     } catch (e) {
       alert('Nicht gespeichert, JSON oder regulärer Ausdruck ungültig: ' + e.message);
     }
   }
 
-  function addSettingsLink(dialog) {
+  async function runButton(dialog, cfg) {
+    const input = dialog.querySelector(SEL_RECIPIENT);
+    if (!input) return;
+    const original = input.value;
+    const result = await setRecipient(dialog, input, cfg, original);
+    if (result === null) {
+      toast(dialog, `„${cfg.label}“: Zielkontakt nicht gefunden – bitte Empfänger manuell wählen.`, false);
+      return;
+    }
+    let purposeNote = '';
+    const purpose = dialog.querySelector('input[name="purpose"]');
+    if (cfg.purposePrefix && purpose && !purpose.value.startsWith(cfg.purposePrefix)) {
+      setReactValue(purpose, `${cfg.purposePrefix} ${purpose.value}`.trim());
+      purpose.blur();
+      purposeNote = `, Verwendungszweck: "${purpose.value}"`;
+    }
+    const iban = dialog.querySelector(SEL_IBAN);
+    if (!iban || !iban.value) {
+      toast(dialog, `„${cfg.label}“: Empfänger gesetzt, aber keine IBAN – bitte prüfen.`, false);
+      return;
+    }
+    toast(dialog, `Empfänger auf "${input.value}" gesetzt${purposeNote}. Bitte vor dem Absenden prüfen.`);
+  }
+
+  function addControls(dialog) {
     if (dialog.querySelector('[data-tm-rules-link]')) return;
-    const a = document.createElement('a');
-    a.href = '#';
-    a.textContent = '⚙ Empfänger-Regeln';
-    a.setAttribute('data-tm-rules-link', '');
-    a.style.cssText = 'display:inline-block;margin:4px 0;font:12px sans-serif;color:#6b7280;';
-    a.addEventListener('click', (e) => { e.preventDefault(); editRules(); });
     const recipient = dialog.querySelector(SEL_RECIPIENT);
     const anchor = recipient && recipient.closest('div');
-    (anchor ? anchor.parentElement : dialog).appendChild(a);
+    const host = anchor ? anchor.parentElement : dialog;
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;';
+    for (const cfg of readJson(BUTTONS_KEY)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = cfg.label || 'Empfänger setzen';
+      b.style.cssText = 'padding:4px 10px;border:1px solid #c7c9d1;border-radius:6px;background:#fff;'
+        + 'font:12px sans-serif;cursor:pointer;';
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); runButton(dialog, cfg); });
+      bar.appendChild(b);
+    }
+    const a = document.createElement('a');
+    a.href = '#';
+    a.textContent = '⚙ Einstellungen';
+    a.setAttribute('data-tm-rules-link', '');
+    a.style.cssText = 'font:12px sans-serif;color:#6b7280;';
+    a.addEventListener('click', (e) => { e.preventDefault(); editSettings(); });
+    bar.appendChild(a);
+    host.appendChild(bar);
   }
 
   // Fälligkeitsdatum des Belegs automatisch als Ausführungsdatum (Termin-Überweisung) setzen
@@ -169,12 +227,12 @@
     if (handled.has(dialog)) return;
     handled.add(dialog);
     // Vorbelegung abwarten
+    if (await waitFor(() => dialog.querySelector(SEL_RECIPIENT), 4000)) addControls(dialog);
     const input = await waitFor(() => {
       const i = dialog.querySelector(SEL_RECIPIENT);
       return i && i.value ? i : null;
     }, 4000);
     if (!input) return;
-    addSettingsLink(dialog);
     const rule = loadRules().find((r) => matches(r, input.value.trim()));
     if (rule) await applyRule(dialog, input, rule);
     if (SCHEDULE_BY_DUE_DATE) await scheduleByDueDate(dialog);
