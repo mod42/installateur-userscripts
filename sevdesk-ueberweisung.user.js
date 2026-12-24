@@ -4,7 +4,7 @@
 // @homepageURL  https://github.com/mod42/installateur-userscripts
 // @downloadURL  https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
 // @updateURL    https://raw.githubusercontent.com/mod42/installateur-userscripts/main/sevdesk-ueberweisung.user.js
-// @version      1.3
+// @version      1.4
 // @description  sevDesk-Dialog „Überweisung tätigen“: Empfänger nach eigenen Regeln oder per Knopf ersetzen (anderer Kontakt oder Namensänderung, optional mit Zusatz im Verwendungszweck) und das Fälligkeitsdatum des Belegs als Termin-Überweisung setzen.
 // @match        https://my.sevdesk.de/*
 // @run-at       document-idle
@@ -32,9 +32,10 @@
    *
    * buttons – erscheinen als Knöpfe unter dem Feld „An“ und greifen erst per Klick. Gleiche Aktionen
    * "contact" und "name" wie bei den Regeln, zusätzlich optional:
+   *   "purposeSuffix": Text, der an den Verwendungszweck angehängt wird.
    *   "purposePrefix": Text, der dem Verwendungszweck vorangestellt wird.
    * { "label": "An Max Muster (Erstattung)", "action": "contact", "search": "Max Muster", "contactId": "123",
-   *   "purposePrefix": "Erstattung Auslage" }
+   *   "purposeSuffix": "Erstattung Auslage" }
    */
   const STORAGE_KEY = 'tm-sevdesk-ueberweisung-rules';
   const BUTTONS_KEY = 'tm-sevdesk-ueberweisung-buttons';
@@ -44,7 +45,7 @@
       { label: 'Beispiel: Firma -> Inhaber', match: '^Montagedienst Muster$', action: 'replace', from: '^Montagedienst', to: 'Max' },
     ],
     buttons: [
-      { label: 'An Max Muster (Erstattung)', action: 'contact', search: 'Max Muster', contactId: '123456', purposePrefix: 'Erstattung Auslage' },
+      { label: 'An Max Muster (Erstattung)', action: 'contact', search: 'Max Muster', contactId: '123456', purposeSuffix: 'Erstattung Auslage' },
     ],
   };
 
@@ -95,10 +96,16 @@
     }
     let purposeNote = '';
     const purpose = dialog.querySelector('input[name="purpose"]');
-    if (cfg.purposePrefix && purpose && !purpose.value.startsWith(cfg.purposePrefix)) {
-      setReactValue(purpose, `${cfg.purposePrefix} ${purpose.value}`.trim());
-      purpose.blur();
-      purposeNote = `, Verwendungszweck: "${purpose.value}"`;
+    if (purpose && (cfg.purposePrefix || cfg.purposeSuffix)) {
+      let text = purpose.value;
+      if (cfg.purposePrefix && !text.startsWith(cfg.purposePrefix)) text = `${cfg.purposePrefix} ${text}`;
+      if (cfg.purposeSuffix && !text.endsWith(cfg.purposeSuffix)) text = `${text} ${cfg.purposeSuffix}`;
+      text = text.trim();
+      if (text !== purpose.value) {
+        setReactValue(purpose, text);
+        purpose.blur();
+        purposeNote = `, Verwendungszweck: "${purpose.value}"`;
+      }
     }
     const iban = dialog.querySelector(SEL_IBAN);
     if (!iban || !iban.value) {

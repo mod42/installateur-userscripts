@@ -69,8 +69,8 @@ oder bei Einzelunternehmen, deren Konto auf den Inhaber läuft. Das Script greif
   - `replace` – ersetzt einen Teil des Namens, IBAN/BIC bleiben.
   - `name` – setzt einen festen Namen, IBAN/BIC bleiben.
 - **Knöpfe** unter dem Feld „An“ (eigene Konfiguration, greifen nur per Klick): setzen einen Kontakt oder Namen als
-  Empfänger und stellen auf Wunsch dem Verwendungszweck einen Text voran, z. B. für die Erstattung von Auslagen an
-  eine Privatperson („Erstattung Auslage RG-12345“).
+  Empfänger und hängen auf Wunsch einen Text an den Verwendungszweck an (`purposeSuffix`; `purposePrefix` stellt ihn voran), z. B. für die Erstattung von Auslagen an
+  eine Privatperson („RG-12345 Erstattung Auslage“).
 - **Termin-Überweisung**: Hat der Beleg ein Fälligkeitsdatum, wird „Termin-Überweisung“ gewählt und genau dieses
   Datum eingetragen (auch an Wochenenden oder Feiertagen). Liegt die
   Fälligkeit nicht mehr in der Zukunft, bleibt es bei der Sofort-Überweisung. Funktioniert, wenn der Dialog aus der
@@ -88,7 +88,7 @@ Regeln und Knöpfe stehen nicht im Script, sondern im `localStorage` von my.sevd
     { "label": "Firma -> Inhaber", "match": "^Montagedienst Muster$", "action": "replace", "from": "^Montagedienst", "to": "Max" }
   ],
   "buttons": [
-    { "label": "An Max Muster (Erstattung)", "action": "contact", "search": "Max Muster", "contactId": "123456", "purposePrefix": "Erstattung Auslage" }
+    { "label": "An Max Muster (Erstattung)", "action": "contact", "search": "Max Muster", "contactId": "123456", "purposeSuffix": "Erstattung Auslage" }
   ]
 }
 ```
